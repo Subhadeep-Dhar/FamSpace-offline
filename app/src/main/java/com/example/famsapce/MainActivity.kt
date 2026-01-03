@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -56,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -162,6 +164,8 @@ class MainActivity : ComponentActivity() {
         val searchQuery by viewModel.searchQuery.collectAsState()
         val sortOrder by viewModel.sortOrder.collectAsState()
         val accessMode by viewModel.accessMode.collectAsState()
+        val readOnlySimulationEnabled by viewModel.readOnlySimulationEnabled.collectAsState()
+
 
         LaunchedEffect(selectedSpace, selectedMember, folderStack, searchQuery, sortOrder) {
             viewModel.loadData()
@@ -177,6 +181,28 @@ class MainActivity : ComponentActivity() {
         }
 
         Scaffold(
+            topBar = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Read-Only Simulation")
+                    Switch(
+                        checked = readOnlySimulationEnabled,
+                        onCheckedChange = {
+                            if (it) {
+                                viewModel.enableReadOnlySimulation()
+                            } else {
+                                viewModel.disableReadOnlySimulation()
+                            }
+                        }
+                    )
+                }
+            },
             floatingActionButton = {
                  if (accessMode == AccessMode.OWNER) {
                     if (selectedSpace == null) {

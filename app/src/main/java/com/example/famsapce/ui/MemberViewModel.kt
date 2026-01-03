@@ -70,8 +70,15 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     private val _activeFolderPath = MutableStateFlow<String?>(null)
     val activeFolderPath: StateFlow<String?> = _activeFolderPath.asStateFlow()
 
-    val accessMode: StateFlow<AccessMode> = combine(selectedSpace, deviceId) { space, id ->
-        if (space == null || space.controllerDeviceId == id) {
+    private val _readOnlySimulationEnabled = MutableStateFlow(false)
+    val readOnlySimulationEnabled: StateFlow<Boolean> = _readOnlySimulationEnabled.asStateFlow()
+
+    val accessMode: StateFlow<AccessMode> = combine(
+        selectedSpace, deviceId, _readOnlySimulationEnabled
+    ) { space, id, isSimulationEnabled ->
+        if (isSimulationEnabled) {
+            AccessMode.READ_ONLY
+        } else if (space == null || space.controllerDeviceId == id) {
             AccessMode.OWNER
         } else {
             AccessMode.READ_ONLY
@@ -86,6 +93,14 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _deviceId.value = DeviceIdManager.getOrCreateDeviceId(application)
         }
+    }
+
+    fun enableReadOnlySimulation() {
+        _readOnlySimulationEnabled.value = true
+    }
+
+    fun disableReadOnlySimulation() {
+        _readOnlySimulationEnabled.value = false
     }
 
     fun loadData() {
