@@ -8,16 +8,28 @@ import com.example.famsapce.data.entity.FileEntity
 import com.example.famsapce.data.entity.FolderEntity
 import com.example.famsapce.data.entity.MemberEntity
 import com.example.famsapce.data.entity.SpaceEntity
+import com.example.famsapce.data.util.DeviceIdManager
 import com.example.famsapce.data.util.FileStorageManager
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
+
+enum class AccessMode {
+    OWNER,
+    READ_ONLY
+}
 
 class MemberViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getDatabase(application)
+
+    private val _deviceId = MutableStateFlow<String?>(null)
+    val deviceId: StateFlow<String?> = _deviceId.asStateFlow()
 
     private val _spaces = MutableStateFlow<List<SpaceEntity>>(emptyList())
     val spaces: StateFlow<List<SpaceEntity>> = _spaces.asStateFlow()
@@ -57,6 +69,24 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _activeFolderPath = MutableStateFlow<String?>(null)
     val activeFolderPath: StateFlow<String?> = _activeFolderPath.asStateFlow()
+
+    val accessMode: StateFlow<AccessMode> = combine(selectedSpace, deviceId) { space, id ->
+        if (space == null || space.controllerDeviceId == id) {
+            AccessMode.OWNER
+        } else {
+            AccessMode.READ_ONLY
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AccessMode.OWNER)
+
+    private fun canWrite(): Boolean {
+        return accessMode.value == AccessMode.OWNER
+    }
+
+    init {
+        viewModelScope.launch {
+            _deviceId.value = DeviceIdManager.getOrCreateDeviceId(application)
+        }
+    }
 
     fun loadData() {
         viewModelScope.launch {
@@ -163,12 +193,14 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addSpace(spaceName: String) {
         viewModelScope.launch {
-            db.spaceDao().insertSpace(SpaceEntity(spaceName = spaceName))
+            val deviceId = _deviceId.value ?: return@launch
+            db.spaceDao().insertSpace(SpaceEntity(spaceName = spaceName, controllerDeviceId = deviceId))
             loadSpaces()
         }
     }
 
     fun addMember(name: String, role: String) {
+        if (!canWrite()) return
         viewModelScope.launch {
             val spaceId = selectedSpace.value?.spaceId ?: return@launch
             db.memberDao().insertMember(MemberEntity(spaceId = spaceId, name = name, role = role))
@@ -177,6 +209,7 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun addFolder(folderName: String) {
+        if (!canWrite()) return
         viewModelScope.launch {
             val memberId = selectedMember.value?.memberId ?: return@launch
             val parentFolderId = activeFolderId.value ?: return@launch
@@ -186,6 +219,7 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun addFile(folderId: Int, fileName: String, filePath: String, mimeType: String?, fileSize: Long) {
+        if (!canWrite()) return
         viewModelScope.launch {
             db.fileDao().insertFile(FileEntity(folderId = folderId, fileName = fileName, filePath = filePath, mimeType = mimeType, fileSize = fileSize))
             loadFoldersAndFiles()
@@ -193,6 +227,7 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun renameFile(file: FileEntity, newName: String, newPath: String) {
+        if (!canWrite()) return
         viewModelScope.launch {
             db.fileDao().updateFile(file.copy(fileName = newName, filePath = newPath))
             loadFoldersAndFiles()
@@ -200,6 +235,7 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun renameFolder(folder: FolderEntity, newName: String, oldPath: String) {
+        if (!canWrite()) return
         viewModelScope.launch {
             db.folderDao().updateFolder(folder.copy(folderName = newName))
             updateChildFilePaths(folder.folderId, oldPath, File(File(oldPath).parent, newName).absolutePath)
@@ -211,6 +247,7 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun renameMember(member: MemberEntity, newName: String) {
+        if (!canWrite()) return
         viewModelScope.launch {
             val appBaseDir = FileStorageManager.getAppBaseDir(getApplication())
             val oldMemberDir = File(appBaseDir, member.name)
@@ -235,6 +272,7 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteMember(member: MemberEntity) {
+        if (!canWrite()) return
         viewModelScope.launch {
             FileStorageManager.deleteFileOrFolder(File(FileStorageManager.getAppBaseDir(getApplication()), member.name))
             val rootFolders = db.folderDao().getRootFolders(member.memberId)
@@ -250,6 +288,7 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteFolder(folder: FolderEntity, folderPath: String) {
+        if (!canWrite()) return
         viewModelScope.launch {
             FileStorageManager.deleteFileOrFolder(File(folderPath))
             val foldersToDelete = db.folderDao().getAllFoldersRecursive(folder.folderId)
@@ -261,6 +300,7 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteFile(file: FileEntity) {
+        if (!canWrite()) return
         viewModelScope.launch {
             FileStorageManager.deleteFileOrFolder(File(file.filePath))
             db.fileDao().deleteFile(file)

@@ -83,6 +83,7 @@ import com.example.famsapce.data.entity.FolderEntity
 import com.example.famsapce.data.entity.MemberEntity
 import com.example.famsapce.data.entity.SpaceEntity
 import com.example.famsapce.data.util.FileStorageManager
+import com.example.famsapce.ui.AccessMode
 import com.example.famsapce.ui.AddMemberDialog
 import com.example.famsapce.ui.AddSpaceDialog
 import com.example.famsapce.ui.MemberViewModel
@@ -101,6 +102,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var viewModel: MemberViewModel
 
     private fun handlePickedFile(uri: android.net.Uri) {
+        if (viewModel.accessMode.value != AccessMode.OWNER) return
+
         val memberId = viewModel.activeMemberId.value ?: return
         val memberName = viewModel.activeMemberName.value ?: return
         val folderId = viewModel.activeFolderId.value ?: return
@@ -158,6 +161,7 @@ class MainActivity : ComponentActivity() {
         val folderStack by viewModel.folderStack.collectAsState()
         val searchQuery by viewModel.searchQuery.collectAsState()
         val sortOrder by viewModel.sortOrder.collectAsState()
+        val accessMode by viewModel.accessMode.collectAsState()
 
         LaunchedEffect(selectedSpace, selectedMember, folderStack, searchQuery, sortOrder) {
             viewModel.loadData()
@@ -174,15 +178,17 @@ class MainActivity : ComponentActivity() {
 
         Scaffold(
             floatingActionButton = {
-                if (selectedSpace == null) {
-                    AddSpaceButton { showAddSpaceDialog = true }
-                } else if (selectedMember == null) {
-                    AddMemberButton { showAddMemberDialog = true }
-                } else {
-                    Row {
-                        AddFolderButton { showAddFolderDialog = true }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        AddFileButton { onLaunchFilePicker() }
+                 if (accessMode == AccessMode.OWNER) {
+                    if (selectedSpace == null) {
+                        AddSpaceButton { showAddSpaceDialog = true }
+                    } else if (selectedMember == null) {
+                        AddMemberButton { showAddMemberDialog = true }
+                    } else {
+                        Row {
+                            AddFolderButton { showAddFolderDialog = true }
+                            Spacer(modifier = Modifier.width(16.dp))
+                            AddFileButton { onLaunchFilePicker() }
+                        }
                     }
                 }
             }
@@ -347,6 +353,7 @@ class MainActivity : ComponentActivity() {
         val members by viewModel.members.collectAsState()
         val searchQuery by viewModel.searchQuery.collectAsState()
         val sortOrder by viewModel.sortOrder.collectAsState()
+        val accessMode by viewModel.accessMode.collectAsState()
 
         Column {
             Text(
@@ -370,7 +377,8 @@ class MainActivity : ComponentActivity() {
                             member = member,
                             onRename = { onRename(member) },
                             onDelete = { onDelete(member) },
-                            onClick = { viewModel.selectMember(member) }
+                            onClick = { viewModel.selectMember(member) },
+                            accessMode = accessMode
                         )
                     }
                 }
@@ -392,6 +400,7 @@ class MainActivity : ComponentActivity() {
         val folderStack by viewModel.folderStack.collectAsState()
         val searchQuery by viewModel.searchQuery.collectAsState()
         val sortOrder by viewModel.sortOrder.collectAsState()
+        val accessMode by viewModel.accessMode.collectAsState()
 
         LazyColumn(
             modifier = Modifier.padding(16.dp)
@@ -418,7 +427,8 @@ class MainActivity : ComponentActivity() {
                     icon = Icons.Filled.Folder,
                     onRename = { onRename(folder) },
                     onDelete = { onDelete(folder) },
-                    onClick = { viewModel.selectFolder(folder) }
+                    onClick = { viewModel.selectFolder(folder) },
+                    accessMode = accessMode
                 )
             }
 
@@ -438,7 +448,8 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 onOpenFile(file.filePath, file.mimeType)
                             }
-                        }
+                        },
+                        accessMode = accessMode
                     )
                 }
             }
@@ -588,7 +599,7 @@ fun SpaceGridItem(space: SpaceEntity, onClick: () -> Unit) {
 
 
 @Composable
-fun MemberGridItem(member: MemberEntity, onRename: () -> Unit, onDelete: () -> Unit, onClick: () -> Unit) {
+fun MemberGridItem(member: MemberEntity, onRename: () -> Unit, onDelete: () -> Unit, onClick: () -> Unit, accessMode: AccessMode) {
     var showMenu by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier.padding(8.dp).height(200.dp).clickable(onClick = onClick),
@@ -606,10 +617,12 @@ fun MemberGridItem(member: MemberEntity, onRename: () -> Unit, onDelete: () -> U
                 Spacer(Modifier.height(4.dp))
                 member.role?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
-            IconButton({ showMenu = true }, Modifier.align(Alignment.TopEnd)) { Icon(Icons.Filled.MoreVert, "More options") }
-            DropdownMenu(showMenu, { showMenu = false }) {
-                DropdownMenuItem({ Text("Rename") }, { showMenu = false; onRename() })
-                DropdownMenuItem({ Text("Delete") }, { showMenu = false; onDelete() })
+            if (accessMode == AccessMode.OWNER) {
+                IconButton({ showMenu = true }, Modifier.align(Alignment.TopEnd)) { Icon(Icons.Filled.MoreVert, "More options") }
+                DropdownMenu(showMenu, { showMenu = false }) {
+                    DropdownMenuItem({ Text("Rename") }, { showMenu = false; onRename() })
+                    DropdownMenuItem({ Text("Delete") }, { showMenu = false; onDelete() })
+                }
             }
         }
     }
@@ -623,7 +636,8 @@ fun FileListItem(
     onRename: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    accessMode: AccessMode
 ) {
     var showMenu by remember { mutableStateOf(false) }
     Card(
@@ -635,7 +649,7 @@ fun FileListItem(
             Spacer(Modifier.width(16.dp))
             Text(name, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.weight(1f))
-            if (onRename != null || onShare != null || onDownload != null || onDelete != null) {
+            if (accessMode == AccessMode.OWNER) {
                 IconButton({ showMenu = true }) { Icon(Icons.Filled.MoreVert, "More options") }
                 DropdownMenu(showMenu, { showMenu = false }) {
                     onShare?.let { DropdownMenuItem({ Text("Share") }, { showMenu = false; it() }) }

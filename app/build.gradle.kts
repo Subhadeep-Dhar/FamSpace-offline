@@ -59,6 +59,8 @@ dependencies {
     // ViewModel for Jetpack Compose
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
 
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
+
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
