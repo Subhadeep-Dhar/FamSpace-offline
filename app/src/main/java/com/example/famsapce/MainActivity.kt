@@ -1,7 +1,6 @@
 package com.example.famsapce
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
 import android.os.Bundle
 import android.os.Environment
@@ -79,16 +78,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.famsapce.data.entity.FileEntity
 import com.example.famsapce.data.entity.FolderEntity
 import com.example.famsapce.data.entity.MemberEntity
+import com.example.famsapce.data.entity.SpaceEntity
 import com.example.famsapce.data.util.FileStorageManager
 import com.example.famsapce.ui.AddMemberDialog
+import com.example.famsapce.ui.AddSpaceDialog
 import com.example.famsapce.ui.MemberViewModel
 import com.example.famsapce.ui.SortOrder
 import com.example.famsapce.ui.theme.FamSapceTheme
-import kotlinx.coroutines.launch
 import java.io.File
 
 
@@ -148,31 +147,36 @@ class MainActivity : ComponentActivity() {
     fun MainScreen(viewModel: MemberViewModel, onLaunchFilePicker: () -> Unit) {
         val scope = rememberCoroutineScope()
         var previewImagePath by remember { mutableStateOf<String?>(null) }
+        var showAddSpaceDialog by remember { mutableStateOf(false) }
         var showAddMemberDialog by remember { mutableStateOf(false) }
         var showAddFolderDialog by remember { mutableStateOf(false) }
         var showRenameDialog by remember { mutableStateOf<Any?>(null) }
         var showDeleteDialog by remember { mutableStateOf<Any?>(null) }
 
+        val selectedSpace by viewModel.selectedSpace.collectAsState()
         val selectedMember by viewModel.selectedMember.collectAsState()
         val folderStack by viewModel.folderStack.collectAsState()
         val searchQuery by viewModel.searchQuery.collectAsState()
         val sortOrder by viewModel.sortOrder.collectAsState()
 
-        LaunchedEffect(selectedMember, folderStack, searchQuery, sortOrder) {
+        LaunchedEffect(selectedSpace, selectedMember, folderStack, searchQuery, sortOrder) {
             viewModel.loadData()
         }
 
-        BackHandler(enabled = previewImagePath != null || selectedMember != null) {
+        BackHandler(enabled = previewImagePath != null || selectedMember != null || selectedSpace != null) {
             when {
                 previewImagePath != null -> previewImagePath = null
-                folderStack.isNotEmpty() -> viewModel.navigateBackInFolder() 
-                else -> viewModel.clearSelectedMember()
+                folderStack.isNotEmpty() -> viewModel.navigateBackInFolder()
+                selectedMember != null -> viewModel.clearSelectedMember()
+                else -> viewModel.clearSelectedSpace()
             }
         }
 
         Scaffold(
             floatingActionButton = {
-                if (selectedMember == null) {
+                if (selectedSpace == null) {
+                    AddSpaceButton { showAddSpaceDialog = true }
+                } else if (selectedMember == null) {
                     AddMemberButton { showAddMemberDialog = true }
                 } else {
                     Row {
@@ -184,7 +188,9 @@ class MainActivity : ComponentActivity() {
             }
         ) { paddingValues ->
             Column(modifier = Modifier.padding(paddingValues)) {
-                if (selectedMember == null) {
+                if (selectedSpace == null) {
+                    SpaceScreen(viewModel)
+                } else if (selectedMember == null) {
                     MemberScreen(viewModel, onRename = { showRenameDialog = it }, onDelete = { showDeleteDialog = it })
                 } else {
                     selectedMember?.let {
@@ -206,6 +212,16 @@ class MainActivity : ComponentActivity() {
                 onClose = { previewImagePath = null },
                 onShare = { shareFile(File(previewImagePath!!)) },
                 onDownload = { downloadFile(File(previewImagePath!!)) }
+            )
+        }
+
+        if (showAddSpaceDialog) {
+            AddSpaceDialog(
+                onDismiss = { showAddSpaceDialog = false },
+                onAdd = { spaceName ->
+                    viewModel.addSpace(spaceName)
+                    showAddSpaceDialog = false
+                }
             )
         }
 
@@ -293,6 +309,36 @@ class MainActivity : ComponentActivity() {
                     showDeleteDialog = null
                 }
             )
+        }
+    }
+
+    @Composable
+    fun SpaceScreen(viewModel: MemberViewModel) {
+        val spaces by viewModel.spaces.collectAsState()
+
+        Column {
+            Text(
+                "Spaces",
+                fontSize = 24.sp,
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.padding(16.dp)
+            )
+
+            if (spaces.isEmpty()) {
+                EmptySpacesState()
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                ) {
+                    items(spaces) { space ->
+                        SpaceGridItem(
+                            space = space,
+                            onClick = { viewModel.selectSpace(space) }
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -464,6 +510,17 @@ fun EmptyState() {
 }
 
 @Composable
+fun EmptySpacesState(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("No spaces yet, click on the plus icon to add a space.", style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+    }
+}
+
+
+@Composable
 fun EmptyMembersState(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.fillMaxSize().padding(16.dp),
@@ -499,6 +556,36 @@ fun BreadcrumbNavigation(
         }
     }
 }
+
+@Composable
+fun SpaceGridItem(space: SpaceEntity, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .padding(8.dp)
+            .height(200.dp)
+            .clickable { onClick() },
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) { 
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp), 
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Folder,
+                    contentDescription = "Space",
+                    modifier = Modifier.size(64.dp)
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(text = space.spaceName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 
 @Composable
 fun MemberGridItem(member: MemberEntity, onRename: () -> Unit, onDelete: () -> Unit, onClick: () -> Unit) {
@@ -582,7 +669,7 @@ fun RenameDialog(currentName: String, onDismiss: () -> Unit, onRename: (String) 
 fun ImagePreview(filePath: String, onClose: () -> Unit, onShare: () -> Unit, onDownload: () -> Unit) {
     BackHandler(true, onClose)
     Box(Modifier.fillMaxSize().clickable(onClick = onClose)) {
-        BitmapFactory.decodeFile(filePath)?.asImageBitmap()?.let {
+        android.graphics.BitmapFactory.decodeFile(filePath)?.asImageBitmap()?.let {
             Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
         Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -620,6 +707,12 @@ fun SortOptions(sortOrder: SortOrder, onSortOrderChange: (SortOrder) -> Unit) {
         }
     }
 }
+
+@Composable
+fun AddSpaceButton(onClick: () -> Unit) {
+    FloatingActionButton(onClick) { Icon(Icons.Filled.Add, "Add Space") }
+}
+
 
 @Composable
 fun AddMemberButton(onClick: () -> Unit) {

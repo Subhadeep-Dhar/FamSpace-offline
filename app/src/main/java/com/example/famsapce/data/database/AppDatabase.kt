@@ -8,23 +8,27 @@ import com.example.famsapce.data.dao.FileDao
 import com.example.famsapce.data.dao.FolderDao
 import com.example.famsapce.data.dao.MemberDao
 import com.example.famsapce.data.dao.MemberQrDao
+import com.example.famsapce.data.dao.SpaceDao
 import com.example.famsapce.data.entity.FileEntity
 import com.example.famsapce.data.entity.FolderEntity
 import com.example.famsapce.data.entity.MemberEntity
 import com.example.famsapce.data.entity.MemberQrEntity
+import com.example.famsapce.data.entity.SpaceEntity
 
 @Database(
     entities = [
+        SpaceEntity::class,
         MemberEntity::class,
         FolderEntity::class,
         FileEntity::class,
         MemberQrEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
 
+    abstract fun spaceDao(): SpaceDao
     abstract fun memberDao(): MemberDao
     abstract fun folderDao(): FolderDao
     abstract fun fileDao(): FileDao
@@ -40,7 +44,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "famspace_db"
-                ).build()
+                ).fallbackToDestructiveMigration().build()
                 INSTANCE = instance
                 instance
             }

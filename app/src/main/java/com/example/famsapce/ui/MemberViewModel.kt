@@ -7,6 +7,7 @@ import com.example.famsapce.data.database.AppDatabase
 import com.example.famsapce.data.entity.FileEntity
 import com.example.famsapce.data.entity.FolderEntity
 import com.example.famsapce.data.entity.MemberEntity
+import com.example.famsapce.data.entity.SpaceEntity
 import com.example.famsapce.data.util.FileStorageManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,9 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
 
     private val db = AppDatabase.getDatabase(application)
 
+    private val _spaces = MutableStateFlow<List<SpaceEntity>>(emptyList())
+    val spaces: StateFlow<List<SpaceEntity>> = _spaces.asStateFlow()
+
     private val _members = MutableStateFlow<List<MemberEntity>>(emptyList())
     val members: StateFlow<List<MemberEntity>> = _members.asStateFlow()
 
@@ -26,6 +30,9 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _files = MutableStateFlow<List<FileEntity>>(emptyList())
     val files: StateFlow<List<FileEntity>> = _files.asStateFlow()
+
+    private val _selectedSpace = MutableStateFlow<SpaceEntity?>(null)
+    val selectedSpace: StateFlow<SpaceEntity?> = _selectedSpace.asStateFlow()
 
     private val _selectedMember = MutableStateFlow<MemberEntity?>(null)
     val selectedMember: StateFlow<MemberEntity?> = _selectedMember.asStateFlow()
@@ -39,14 +46,23 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     private val _sortOrder = MutableStateFlow(SortOrder.NAME_ASC)
     val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
 
-    val activeMemberId: StateFlow<Int?> = MutableStateFlow(null)
-    val activeMemberName: StateFlow<String?> = MutableStateFlow(null)
-    val activeFolderId: StateFlow<Int?> = MutableStateFlow(null)
-    val activeFolderPath: StateFlow<String?> = MutableStateFlow(null)
+    private val _activeMemberId = MutableStateFlow<Int?>(null)
+    val activeMemberId: StateFlow<Int?> = _activeMemberId.asStateFlow()
+
+    private val _activeMemberName = MutableStateFlow<String?>(null)
+    val activeMemberName: StateFlow<String?> = _activeMemberName.asStateFlow()
+
+    private val _activeFolderId = MutableStateFlow<Int?>(null)
+    val activeFolderId: StateFlow<Int?> = _activeFolderId.asStateFlow()
+
+    private val _activeFolderPath = MutableStateFlow<String?>(null)
+    val activeFolderPath: StateFlow<String?> = _activeFolderPath.asStateFlow()
 
     fun loadData() {
         viewModelScope.launch {
-            if (selectedMember.value == null) {
+            if (selectedSpace.value == null) {
+                loadSpaces()
+            } else if (selectedMember.value == null) {
                 loadMembers()
             } else {
                 loadFoldersAndFiles()
@@ -54,11 +70,16 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun loadSpaces() {
+        _spaces.value = db.spaceDao().getAllSpaces()
+    }
+
     private suspend fun loadMembers() {
+        val spaceId = selectedSpace.value?.spaceId ?: return
         val memberList = if (searchQuery.value.isBlank()) {
-            db.memberDao().getAllMembers()
+            db.memberDao().getMembersForSpace(spaceId)
         } else {
-            db.memberDao().searchMembers(searchQuery.value)
+            db.memberDao().searchMembersInSpace(spaceId, searchQuery.value)
         }
         _members.value = sortMembers(memberList)
     }
@@ -83,13 +104,25 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
         }
         _files.value = sortFiles(fileList)
 
-        (activeFolderId as MutableStateFlow).value = folderId
-        (activeFolderPath as MutableStateFlow).value = folderStack.value.joinToString("/") { it.folderName }.ifEmpty { "__ROOT__" }
+        _activeFolderId.value = folderId
+        _activeFolderPath.value = folderStack.value.joinToString("/") { it.folderName }.ifEmpty { "__ROOT__" }
+    }
+
+    fun selectSpace(space: SpaceEntity) {
+        _selectedSpace.value = space
+        _selectedMember.value = null
+        _searchQuery.value = ""
+    }
+
+    fun clearSelectedSpace() {
+        _selectedSpace.value = null
+        _selectedMember.value = null
+        _searchQuery.value = ""
     }
 
     fun selectMember(member: MemberEntity) {
-        (activeMemberId as MutableStateFlow).value = member.memberId
-        (activeMemberName as MutableStateFlow).value = member.name
+        _activeMemberId.value = member.memberId
+        _activeMemberName.value = member.name
         _selectedMember.value = member
         _folderStack.value = emptyList()
         _searchQuery.value = ""
@@ -128,9 +161,17 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun addSpace(spaceName: String) {
+        viewModelScope.launch {
+            db.spaceDao().insertSpace(SpaceEntity(spaceName = spaceName))
+            loadSpaces()
+        }
+    }
+
     fun addMember(name: String, role: String) {
         viewModelScope.launch {
-            db.memberDao().insertMember(MemberEntity(name = name, role = role))
+            val spaceId = selectedSpace.value?.spaceId ?: return@launch
+            db.memberDao().insertMember(MemberEntity(spaceId = spaceId, name = name, role = role))
             loadMembers()
         }
     }
@@ -138,7 +179,7 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     fun addFolder(folderName: String) {
         viewModelScope.launch {
             val memberId = selectedMember.value?.memberId ?: return@launch
-            val parentFolderId = folderStack.value.lastOrNull()?.folderId
+            val parentFolderId = activeFolderId.value ?: return@launch
             db.folderDao().insertFolder(FolderEntity(memberId = memberId, parentFolderId = parentFolderId, folderName = folderName))
             loadFoldersAndFiles()
         }
@@ -196,6 +237,13 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteMember(member: MemberEntity) {
         viewModelScope.launch {
             FileStorageManager.deleteFileOrFolder(File(FileStorageManager.getAppBaseDir(getApplication()), member.name))
+            val rootFolders = db.folderDao().getRootFolders(member.memberId)
+            rootFolders.forEach { rootFolder ->
+                val foldersToDelete = db.folderDao().getAllFoldersRecursive(rootFolder.folderId)
+                val filesToDelete = db.fileDao().getAllFilesRecursive(rootFolder.folderId)
+                filesToDelete.forEach { db.fileDao().deleteFile(it) }
+                foldersToDelete.forEach { db.folderDao().deleteFolder(it) }
+            }
             db.memberDao().deleteMember(member)
             loadMembers()
         }
@@ -204,7 +252,10 @@ class MemberViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteFolder(folder: FolderEntity, folderPath: String) {
         viewModelScope.launch {
             FileStorageManager.deleteFileOrFolder(File(folderPath))
-            db.folderDao().deleteFolder(folder)
+            val foldersToDelete = db.folderDao().getAllFoldersRecursive(folder.folderId)
+            val filesToDelete = db.fileDao().getAllFilesRecursive(folder.folderId)
+            filesToDelete.forEach { db.fileDao().deleteFile(it) }
+            foldersToDelete.forEach { db.folderDao().deleteFolder(it) }
             loadFoldersAndFiles()
         }
     }

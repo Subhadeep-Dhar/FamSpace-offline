@@ -19,9 +19,9 @@ interface MemberDao {
     @Update
     suspend fun updateMember(member: MemberEntity)
 
-    @Query("SELECT * FROM members ORDER BY createdAt ASC")
-    suspend fun getAllMembers(): List<MemberEntity>
+    @Query("SELECT * FROM members WHERE spaceId = :spaceId ORDER BY createdAt ASC")
+    suspend fun getMembersForSpace(spaceId: Int): List<MemberEntity>
 
-    @Query("SELECT * FROM members WHERE name LIKE '%' || :query || '%' ORDER BY createdAt ASC")
-    suspend fun searchMembers(query: String): List<MemberEntity>
+    @Query("SELECT * FROM members WHERE spaceId = :spaceId AND name LIKE '%' || :query || '%' ORDER BY createdAt ASC")
+    suspend fun searchMembersInSpace(spaceId: Int, query: String): List<MemberEntity>
 }
